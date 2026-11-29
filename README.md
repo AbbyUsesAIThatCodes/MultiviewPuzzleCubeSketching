@@ -4,10 +4,10 @@ A four-step Design and Modeling worksheet for the 3 × 3 × 3 puzzle-cube projec
 
 1. **Whole Cube:** Start, Quarter Turn, Half Turn, and Three-Quarter Turn are top-up isometric views of one cube. Click or focus a face cell and press Enter/Space to apply the selected piece letter and color.
 2. **Layers:** Record Top, Middle, and Bottom independently. In all three, the front edge is at the bottom.
-3. **Pieces:** Select a piece and toggle the unit cubes in its three slices. A 3D preview shows what the student entered, not the solution.
-4. **Review & Download:** Add a title and download one PDF with all four whole-cube views, all three layer grids, previews of the loose pieces, and their slices. Upload the PDF through Google Classroom. No accounts, analytics, or app-side uploads.
+3. **Pieces:** Select a piece and sketch Top, Front, Right Side, and Isometric separately. Click the base or an exposed face to build the isometric shape; coordinate controls can reach hidden cells. Lock Dimensions checks the matching projected edges: Top/Front width, Top/Right Side depth, and Front/Right Side height. Changing a locked edge requires another check.
+4. **Review & Download:** Add a title and download one PDF with all four whole-cube views, all three layer grids, and all four views and locked dimensions for each loose piece. Upload the PDF through Google Classroom. No accounts, analytics, or app-side uploads.
 
-The Reference Cube stays available throughout. Drag or use the arrows to rotate. Use the fixed-angle buttons to match a sketch. Break Apart animates a visual separation, then opens separately rotatable pieces. Put Together reverses the presentation. The animation does **not** simulate collision-free physical disassembly.
+The Reference Cube stays available throughout. Drag or use the arrows to rotate. Use the fixed-angle buttons to match a sketch. Break Apart animates a visual separation. Drag each piece directly in the same large viewer, or select its letter and rotate it with the arrow controls. Put Together reverses the presentation. The animation does **not** simulate collision-free physical disassembly.
 
 Progress autosaves to this browser for each named cube when local storage is available. Browser profiles or school device policies can clear stored work; download the PDF before leaving. The PDF metadata contains a random ID per export with no student identity. It can help identify a reused export, not prove authorship. Prefer checking a student's explanation of one piece in two views.
 

@@ -38,11 +38,15 @@ try{
  assert.notEqual(await js("document.querySelector('#ref').innerHTML"),beforeDrag,"drag changes the camera");
  await js("document.querySelector('#split').click()");
  await eventually(()=>js("document.querySelector('#split').textContent==='Put Together'"));
- assert.equal(await js("document.querySelectorAll('#trays svg').length"),5);
- const geometry=await js("Array.from(document.querySelectorAll('#trays svg'),s=>s.innerHTML)");
- await js("document.querySelector('button[data-piece=A][data-dir=\"1\"]').click()");
- const spun=await js("Array.from(document.querySelectorAll('#trays svg'),s=>s.innerHTML)");
+ assert.equal(await js("document.querySelectorAll('.reference svg').length"),1);
+ assert.equal(await js("document.querySelectorAll('#ref [data-spin-piece]').length"),5);
+ assert.equal(await js("getComputedStyle(document.querySelector('#ref text')).userSelect"),"none");
+ const geometry=await js("Array.from(document.querySelectorAll('#ref [data-spin-piece]'),s=>s.innerHTML)");
+ const point=await js("(()=>{const f=document.querySelector('[data-spin-piece=A] polygon'),p=f.points,m=f.getScreenCTM();return DOMPoint.fromPoint({x:[0,1,2,3].reduce((n,i)=>n+p[i].x,0)/4,y:[0,1,2,3].reduce((n,i)=>n+p[i].y,0)/4}).matrixTransform(m).toJSON()})()");
+ for(const [type,dx,dy,buttons] of [["mousePressed",0,0,1],["mouseMoved",18,9,1],["mouseReleased",18,9,0]])await call("Input.dispatchMouseEvent",{type,x:point.x+dx,y:point.y+dy,button:"left",buttons,clickCount:type==="mouseMoved"?0:1});
+ const spun=await js("Array.from(document.querySelectorAll('#ref [data-spin-piece]'),s=>s.innerHTML)");
  assert.notEqual(spun[0],geometry[0]);assert.deepEqual(spun.slice(1),geometry.slice(1));
+ assert.equal(await js("getSelection().toString()"),"");
  await js("document.querySelector('#split').click()");
  await eventually(()=>js("!document.querySelector('#ref').hidden && !document.querySelector('#split').disabled"));
  await js(`(()=>{const cell=[...document.querySelectorAll('[data-cell]')].find(x=>x.dataset.cell.endsWith('4'));window.first=cell.dataset.cell;cell.focus();cell.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}));return true})()`);
@@ -65,18 +69,32 @@ try{
  const model=${JSON.stringify(model)};
  go(0); for(const k of [...document.querySelectorAll('[data-cell]')].map(x=>x.dataset.cell))c(k);
  go(1); for(const [i,k] of Object.keys(model.layers).entries()){const rows=model.layers[k].join('');for(let j=0;j<9;j++){color(rows[j]);c('l'+i+'-'+j);}}
- go(2); for(const k of 'ABCDEF'){document.querySelector('[data-part="'+k+'"]').click();for(const [i,layer] of Object.keys(model.layers).entries()){const rows=model.layers[layer].join('');for(let j=0;j<9;j++)if(rows[j]===k)c('p'+k+'-'+i+'-'+j);}}
+ go(2); if([...document.querySelectorAll('.partBoard h4')].map(e=>e.textContent).join('/')!=='Top/Isometric/Front/Right Side')throw Error('Unexpected view positions');
+ document.querySelector('#lockDims').click();if(!document.querySelector('#feedback').textContent.includes('Align these dimensions'))throw Error('Empty projections locked');
+ for(const k of 'ABCDEF'){
+ document.querySelector('[data-part="'+k+'"]').click();const masks=[new Set(),new Set(),new Set()];
+ for(const [i,layer] of Object.keys(model.layers).entries()){const rows=model.layers[layer].join('');for(let j=0;j<9;j++)if(rows[j]===k){
+  const x=j%3,y=2-Math.floor(j/3);
+  masks[0].add(j);masks[1].add(i*3+x);masks[2].add(i*3+y);
+  [x,y,2-i].forEach((n,a)=>{const s=document.querySelector('[data-iso-axis="'+a+'"]');s.value=n;s.dispatchEvent(new Event("change",{bubbles:true}));});document.querySelector('#placeIso').click();
+ }}
+ masks.forEach((m,i)=>m.forEach(j=>c('o'+k+'-'+i+'-'+j)));
+ document.querySelector('#lockDims').click();if(document.querySelector('#lockDims').getAttribute('aria-pressed')!=='true')throw Error('Dimensions did not lock for '+k);
+ if(k==='F'){
+ const altered='oF-1-2';c(altered);if(document.querySelector('#lockDims').getAttribute('aria-pressed')!=='false')throw Error('Dimension lock remained valid when the edge changed');c(altered);
+ }
+ }
  go(3);input().value='Workshop Test';input().dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#download').click();})()`);
  assert.match(await js("document.querySelector('#feedback').textContent"),/PDF downloaded/);
  const name=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Workshop Test.pdf"));
  const a=await readFile(join(downloads,name),"ascii");
- assert.match(a,/^%PDF-1.4/);assert.match(a,/\/Count 3/);assert.match(a,/Piece F  \/  4 Cubes/);assert.match(a,/Middle Layer/);assert.ok(a.includes("1 0.78 0.475 rg"), "export contains the A fill");
+ assert.match(a,/^%PDF-1.4/);assert.match(a,/\/Count 5/);assert.ok(a.includes("Locked Dimensions:"));assert.match(a,/Piece F  \/  4 Cubes/);assert.match(a,/Middle Layer/);assert.ok(a.includes("1 0.78 0.475 rg"), "export contains the A fill");
  const id=a.match(/Submission ID: ([0-9a-f]{32})/)[1];
  const xref=+a.match(/startxref\n(\d+)/)[1];
  assert.equal(a.slice(xref,xref+4),"xref");
- const obj=a.slice(xref).split("\n").slice(3,13).map(s=>Number(s.slice(0,10)));
+ const obj=a.slice(xref).split("\n").slice(3,17).map(s=>Number(s.slice(0,10)));
  obj.forEach((o,i)=>assert.equal(a.slice(o,o+String(i+1).length+6),(i+1)+" 0 obj"));
- assert.equal([...a.matchAll(/stream\n/g)].length,6);
+ assert.equal([...a.matchAll(/stream\n/g)].length,10);
  for(const s of a.matchAll(/\/Length (\d+) >>\nstream\n([\s\S]*?)endstream/g))assert.equal(s[2].length,+s[1]);
  await js("document.querySelector('#modelTitle').value='Workshop Test Repeat'; document.querySelector('#modelTitle').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#download').click()");
  const secondName=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Workshop Test Repeat.pdf"));
@@ -84,6 +102,6 @@ try{
  assert.notEqual(b.match(/Submission ID: ([0-9a-f]{32})/)[1],id);
  await call("Emulation.setDeviceMetricsOverride",{width:390,height:740,deviceScaleFactor:1,mobile:false});
  assert.ok(await js("document.documentElement.scrollWidth<=innerWidth"));
- console.log("Passed: "+manifest.id+" -- 5 fixtures, 108 view cells, school-laptop layout, drag and independent piece rotation, saved keyboard edits, export guards, real 3-page downloads and IDs, narrow layout.");
+ console.log("Passed: "+manifest.id+" -- 5 fixtures, 108 view cells, school-laptop layout, single-view independent piece rotation and no text selection, saved keyboard edits, dimension alignment and lock invalidation, export guards, real 5-page downloads and IDs, narrow layout.");
  console.log(join(downloads,name));
 }finally{socket?.close();child.kill();}
