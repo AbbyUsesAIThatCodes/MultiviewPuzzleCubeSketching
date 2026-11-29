@@ -1,0 +1,111 @@
+{
+  "gridSize": 3,
+  "orientation": "Layers are named top to bottom. Within each layer, the first row is the back, the last row is the front, and columns go left to right in the starting orientation.",
+  "examples": [
+    {
+      "id": "primrose",
+      "title": "Primrose",
+      "layers": {
+        "top": [
+          "AAA",
+          "ABA",
+          "ABA"
+        ],
+        "middle": [
+          "BCC",
+          "BBD",
+          "EED"
+        ],
+        "bottom": [
+          "BCC",
+          "EDC",
+          "EDD"
+        ]
+      }
+    },
+    {
+      "id": "bluebell",
+      "title": "Bluebell",
+      "layers": {
+        "top": [
+          "DDD",
+          "CDD",
+          "CCC"
+        ],
+        "middle": [
+          "EBB",
+          "EBC",
+          "EEC"
+        ],
+        "bottom": [
+          "AAA",
+          "ABB",
+          "AAB"
+        ]
+      }
+    },
+    {
+      "id": "foxglove",
+      "title": "Foxglove",
+      "layers": {
+        "top": [
+          "AAA",
+          "EDA",
+          "EDA"
+        ],
+        "middle": [
+          "ABB",
+          "EDB",
+          "EDC"
+        ],
+        "bottom": [
+          "AAB",
+          "CDB",
+          "CCC"
+        ]
+      }
+    },
+    {
+      "id": "marigold",
+      "title": "Marigold",
+      "layers": {
+        "top": [
+          "EEA",
+          "DDA",
+          "DBB"
+        ],
+        "middle": [
+          "EFA",
+          "FFA",
+          "DBB"
+        ],
+        "bottom": [
+          "EFA",
+          "CCA",
+          "CCB"
+        ]
+      }
+    },
+    {
+      "id": "aster",
+      "title": "Aster",
+      "layers": {
+        "top": [
+          "CED",
+          "DDD",
+          "BBA"
+        ],
+        "middle": [
+          "CEE",
+          "CBE",
+          "BBA"
+        ],
+        "bottom": [
+          "CFF",
+          "CFF",
+          "AAA"
+        ]
+      }
+    }
+  ]
+}
