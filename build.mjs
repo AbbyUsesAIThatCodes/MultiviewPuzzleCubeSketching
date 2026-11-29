@@ -1,0 +1,25 @@
+import {readFileSync,writeFileSync,mkdirSync,readdirSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
+const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
+const revision=git("rev-parse","HEAD");
+const inputs=["worksheet.html","workspace.js","reference-cubes/examples.json","build.mjs"];
+const fingerprint=createHash("sha256"); for(const file of inputs)fingerprint.update(file+"\0").update(readFileSync(file)).update("\0");
+const inputSha=fingerprint.digest("hex");
+const dirty=Boolean(git("status","--porcelain","--untracked-files=normal"));
+const scope=process.argv[2]||"local-review";
+if(!/^(pr-[1-9][0-9]*|local-[a-z0-9-]+)$/.test(scope))throw Error("Expected pr-N or local-label");
+if(scope.startsWith("pr-")&&dirty)throw Error("PR review builds require a clean checkout");
+const version="0.1.0",codename="Bluebell",utc=new Date().toISOString(),stamp=utc.replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z");
+const ledger=execFileSync("git",["rev-parse","--git-path","puzzle-build-ledger"],{encoding:"utf8"}).trim()+"/"+scope;
+mkdirSync(ledger,{recursive:true});
+let ordinal=1; for(;;ordinal++){try{writeFileSync(ledger+"/"+String(ordinal).padStart(3,"0")+".json",JSON.stringify({utc,revision,inputSha})+"\n",{flag:"wx"});break;}catch(e){if(e.code!=="EEXIST")throw e;}}
+const id=[version,codename,scope,"build-"+String(ordinal).padStart(3,"0"),stamp,"g"+revision.slice(0,12)+(dirty?"-dirty-"+inputSha.slice(0,8):""),"web"].join("_");
+const manifest={id,version,codename,scope,ordinal,utc,revision,dirty,inputSha,target:"web"};
+const dir="dist/"+id;console.log("Building "+id);mkdirSync(dir,{recursive:true});
+const safeJson=o=>JSON.stringify(o).replaceAll("<","\\u003c");
+const examples=safeJson(JSON.parse(readFileSync(inputs[2],"utf8")));
+const html=readFileSync(inputs[0],"utf8").replace("__EXAMPLES__",()=>examples).replace("__IDENTITY__",()=>safeJson(manifest)).replace("__WORKSPACE_SCRIPT__",()=>readFileSync(inputs[1],"utf8"));
+const artifact=dir+"/"+id+".html";
+writeFileSync(artifact,html);writeFileSync(dir+"/build.json",JSON.stringify(manifest,null,2)+"\n");writeFileSync("dist/latest.json",JSON.stringify({...manifest,artifact},null,2)+"\n");
+console.log("Built "+id+"\n"+artifact);
