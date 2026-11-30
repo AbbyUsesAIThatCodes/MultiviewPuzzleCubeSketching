@@ -80,16 +80,24 @@ function dimensionState(k){
  const get=(i,axis)=>[...new Set(Array.from({length:9},(_,n)=>n).filter(n=>state.marks["o"+k+"-"+i+"-"+n]).map(n=>axis==="x"?n%3:Math.floor(n/3)))].sort((a,b)=>a-b);
  const span=a=>a.length?a[0]+":"+a.at(-1):"", flip=a=>a.map(n=>2-n).reverse();
  const pairs=[["Width",get(0,"x"),get(1,"x")],["Depth",flip(get(0,"y")),get(2,"x")],["Height",get(1,"y"),get(2,"y")]];
- const vals=pairs.map(([label,a,b])=>({label,a,b,match:!!span(a)&&span(a)===span(b),n:a.length?a.at(-1)-a[0]+1:0}));
- const signature=vals.map(({a,b})=>span(a)+"/"+span(b)).join("|");
- return {vals,signature,ready:vals.every(v=>v.match),locked:vals.every(v=>v.match)&&state.locks[k]===signature};
+ const cubes=partCells(k);
+ const vals=pairs.map(([label,a,b],i)=>{
+   const coords=cubes.map(c=>c[["x","y","z"][i]]);
+   const iso=coords.length?Math.max(...coords)-Math.min(...coords)+1:0;
+   const n=a.length?a.at(-1)-a[0]+1:0, flatsMatch=!!span(a)&&span(a)===span(b);
+   return {label,a,b,n,iso,flatsMatch,match:flatsMatch&&n===iso};
+ });
+ const oldSignature=vals.map(({a,b})=>span(a)+"/"+span(b)).join("|");
+ const signature=oldSignature+"|iso:"+vals.map(v=>v.iso).join(",");
+ const ready=vals.every(v=>v.match);
+ return {vals,signature,ready,locked:ready&&(state.locks[k]===signature||state.locks[k]===oldSignature)};
 }
 function pieceBoard(k,interactive){return arrangement.map(i=>card(orthoNames[i],i===3?partIso(k,interactive):ortho(k,i,interactive))).join("");}
 function isoTools(){
  const dropdown=(axis,i)=>'<label>'+axis+' <select data-iso-axis="'+i+'">'+[0,1,2].map(n=>'<option value="'+n+'"'+(n===isoCoordinate[i]?" selected":"")+'>'+(n+1)+'</option>').join("")+"</select></label>";
  return '<div class="isoControls"><span class="note">Isometric placement:</span>'+dropdown("Left to Right",0)+dropdown("Front to Back",1)+dropdown("Bottom to Top",2)+'<button id="placeIso">Place / Remove Unit</button></div>';
 }
-function lockActive(){const d=dimensionState(activePart);if(!d.ready){$("feedback").textContent="Align these dimensions before locking: "+d.vals.filter(v=>!v.match).map(v=>v.label).join(", ")+". Use the same edges of the grid in both corresponding views.";return;}
+function lockActive(){const d=dimensionState(activePart);if(!d.ready){$("feedback").textContent="Align these dimensions before locking: "+d.vals.filter(v=>!v.match).map(v=>v.label).join(", ")+". Match the grid edges in the flat views, then compare width, depth, and height with your isometric sketch.";return;}
  state.locks[activePart]=d.signature;save();drawWork();$("lockDims").focus();$("feedback").textContent="Dimensions locked for Piece "+activePart+". If an outside edge changes, recheck and lock again.";
 }
 function centered(cs){return [0,1,2].map((_,i)=>{let ns=cs.map(c=>c[["x","y","z"][i]]);return (Math.min(...ns)+Math.max(...ns)+1)/2;});}
@@ -107,8 +115,8 @@ function drawWork(focusKey){
  if(step===0)$("work").innerHTML='<div class="board four">'+viewNames.map((v,i)=>card(v,cubeGraphic(i,true))).join("")+"</div>";
  if(step===1)$("work").innerHTML='<div class="board three">'+layerNames.map((v,i)=>card(v,gridGraphic("l"+i+"-",v,true))).join("")+"</div>";
  if(step===2){const d=dimensionState(activePart),n=partCells(activePart).length;
- const dims=d.vals.map(q=>'<output data-dim="'+q.label.toLowerCase()+'">'+q.label+': '+(q.match?q.n+' units':(q.a.length&&q.b.length?'Not Aligned':'—'))+'</output>').join("");
- $("work").innerHTML='<nav class="pieceTabs" aria-label="Pieces">'+letters().map(k=>'<button data-part="'+k+'" aria-pressed="'+(activePart===k)+'">'+chip(k)+" · "+partCells(k).length+"</button>").join("")+'</nav><div class="dimBar">'+dims+'<button id="lockDims" aria-pressed="'+d.locked+'">'+(d.locked?"Dimensions Locked":"Lock Dimensions")+'</button></div><p class="dimGuide">Top ↔ Front share width · Top ↔ Right Side share depth · Front ↔ Right Side share height.</p><div class="board four partBoard">'+pieceBoard(activePart,true)+'</div>'+isoTools()+'<p class="note">Piece '+activePart+': '+n+' unit cubes in your isometric sketch.</p>';
+ const dims=d.vals.map(q=>'<output data-dim="'+q.label.toLowerCase()+'">'+q.label+': '+(q.match?q.n+' units':(q.flatsMatch?(q.iso?'Flat '+q.n+' / Iso '+q.iso:'Add Iso'):(q.a.length&&q.b.length?'Not Aligned':'-')))+'</output>').join("");
+ $("work").innerHTML='<nav class="pieceTabs" aria-label="Pieces">'+letters().map(k=>'<button data-part="'+k+'" aria-pressed="'+(activePart===k)+'">'+chip(k)+" · "+partCells(k).length+"</button>").join("")+'</nav><div class="dimBar">'+dims+'<button id="lockDims" aria-pressed="'+d.locked+'">'+(d.locked?"Dimensions Locked":"Lock Dimensions")+'</button></div><p class="dimGuide">Top ↔ Front share width · Top ↔ Right Side share depth · Front ↔ Right Side share height. Match all three in your isometric sketch.</p><div class="board four partBoard">'+pieceBoard(activePart,true)+'</div>'+isoTools()+'<p class="note">Piece '+activePart+': '+n+' unit cubes in your isometric sketch.</p>';
  }
  if(step===3){const st=status(),total=st.parts.reduce((n,p)=>n+p.n,0),done=st.parts.filter(p=>p.n>=4&&p.connected).length;
  const section=(i,cards)=>'<section class="reviewSection"><div class="reviewHead"><h3>'+tabs[i]+'</h3><button data-go="'+i+'">Edit '+tabs[i]+'</button></div><div class="board reviewGrid">'+cards+"</div></section>";
@@ -210,12 +218,18 @@ function pdf(title,id){
 }
 function exportPdf(){
  const title="Puzzle Cube Sketching: "+example.title,s=status(),errors=[];
- if(s.cube!==4)errors.push("fill all four whole-cube views");
- if(s.layers!==3)errors.push("fill all three layer grids");
- if(s.parts.some(p=>p.n<4||!p.connected))errors.push("give each piece at least four face-connected unit cubes");
- if(s.parts.some(p=>!p.locked))errors.push("lock the aligned dimensions for each piece");
- if(s.parts.reduce((n,p)=>n+p.n,0)!==27)errors.push("make the pieces total 27 unit cubes");
- if(errors.length){$("feedback").textContent="Before you download: "+errors.join("; ")+". The app checks completeness, not whether your sketch matches the reference.";return;}
+ const missing=(names,prefix,count)=>names.filter((_,i)=>markCount(prefix+i+"-")!==count).join(", ");
+ const small=s.parts.filter(p=>p.n<4).map(p=>p.k).join(", ");
+ const disconnected=s.parts.filter(p=>p.n>0&&!p.connected).map(p=>p.k).join(", ");
+ const unlocked=s.parts.filter(p=>!p.locked).map(p=>p.k).join(", ");
+ const total=s.parts.reduce((n,p)=>n+p.n,0);
+ if(s.cube!==4)errors.push([0,"Fill all squares in: "+missing(viewNames,"v",27)+"."]);
+ if(s.layers!==3)errors.push([1,"Fill all squares in: "+missing(layerNames,"l",9)+"."]);
+ if(small)errors.push([2,"Use at least four cubes in each of these pieces: "+small+"."]);
+ if(disconnected)errors.push([2,"Connect the cubes face to face in these pieces: "+disconnected+"."]);
+ if(unlocked)errors.push([2,"Make the flat and isometric dimensions agree, then lock them for pieces: "+unlocked+"."]);
+ if(total!==27)errors.push([2,"Make the pieces total 27 cubes. You have "+total+" now."]);
+ if(errors.length){const feedback=$("feedback");feedback.innerHTML='<div class="downloadWarning"><p>Before You Download</p><ul>'+errors.map(([i,message])=>el("li",{},(i+1)+". "+tabs[i]+": "+message)).join("")+'</ul><p class="note">Compare your sketches with the reference before submitting. These checks do not grade your drawings.</p></div>';feedback.focus();return;}
  const rand=crypto.getRandomValues(new Uint8Array(16)),id=Array.from(rand,n=>n.toString(16).padStart(2,"0")).join("");
  const href=URL.createObjectURL(pdf(title,id)),a=document.createElement("a");a.href=href;
  a.download="Puzzle Cube Sketching - "+example.title+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);

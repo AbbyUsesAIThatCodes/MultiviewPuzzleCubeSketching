@@ -56,7 +56,10 @@ try{
  assert.match(await js(`document.querySelector('[data-cell=${key}]').getAttribute('aria-label')`),/piece A/);
  await js("document.querySelector('#undo').click()"); // reload does not retain undo history
  await js("document.querySelector('[data-go=\"3\"]').click(); document.querySelector('#download').click()");
- assert.match(await js("document.querySelector('#feedback').textContent"),/fill all four/);
+ const checklist=await js("[...document.querySelectorAll('.downloadWarning li')].map(li=>li.textContent)");
+ assert.deepEqual(checklist.map(s=>s.split(":")[0]),["1. Whole Cube","2. Layers","3. Pieces","3. Pieces","3. Pieces"]);
+ assert.equal(await js("document.activeElement.id"),"feedback");
+ assert.equal(await js("getComputedStyle(document.querySelector('.downloadWarning')).fontWeight"),"700");
 
   await js("document.querySelector('[data-zoom]').click()");
  assert.ok(await js("document.querySelector('#zoom').open"));
@@ -78,6 +81,13 @@ try{
   masks[0].add(j);masks[1].add(i*3+x);masks[2].add(i*3+y);
   [x,y,2-i].forEach((n,a)=>{const s=document.querySelector('[data-iso-axis="'+a+'"]');s.value=n;s.dispatchEvent(new Event("change",{bubbles:true}));});document.querySelector('#placeIso').click();
  }}
+ if(k==='A'){
+ const turned=[[6,7],[0,1,3,4,6,7],[0,3,6]];
+ turned.forEach((m,i)=>m.forEach(j=>c('o'+k+'-'+i+'-'+j)));
+ document.querySelector('#lockDims').click();
+ if(document.querySelector('#lockDims').getAttribute('aria-pressed')!=='false'||!document.querySelector('#feedback').textContent.includes('Width, Depth'))throw Error('Rotated Marigold A incorrectly locked');
+ turned.forEach((m,i)=>m.forEach(j=>c('o'+k+'-'+i+'-'+j)));
+ }
  masks.forEach((m,i)=>m.forEach(j=>c('o'+k+'-'+i+'-'+j)));
  document.querySelector('#lockDims').click();if(document.querySelector('#lockDims').getAttribute('aria-pressed')!=='true')throw Error('Dimensions did not lock for '+k);
  if(k==='F'){
