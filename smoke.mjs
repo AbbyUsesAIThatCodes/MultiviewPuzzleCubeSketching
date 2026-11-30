@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {readFile,mkdtemp,readdir} from "node:fs/promises";
+import {readFile,mkdtemp,readdir,rename} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {pathToFileURL} from "node:url";
@@ -28,6 +28,7 @@ try{
  assert.equal(await js("document.getElementById('build').textContent"),manifest.id);
  assert.equal(await js("document.querySelectorAll('#choose option').length"),5);
  assert.equal(await js("document.getElementById('choose').value"),"bluebell");
+  assert.deepEqual(await js("[document.querySelector('#choose'), ...document.querySelectorAll('#choose option')].map(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor])"),Array.from({length:6},()=>["rgb(25, 42, 57)","rgb(255, 255, 255)"]));
  assert.ok(await js("[...document.querySelectorAll('#work .card')].every(c=>c.getBoundingClientRect().bottom<innerHeight)"));
  const allFixtures=await js(`(()=>{const select=document.querySelector('#choose'),result={}; for(const val of [...select.options].map(x=>x.value)){select.value=val;select.dispatchEvent(new Event('change')); result[val]=document.querySelectorAll('[data-ink]:not([data-ink=erase])').length;} select.value='bluebell';select.dispatchEvent(new Event('change'));return result})()`);
  assert.deepEqual(allFixtures,{primrose:5,bluebell:5,foxglove:5,marigold:6,aster:6});
@@ -65,7 +66,6 @@ try{
  await js(`(()=>{const c=k=>document.querySelector('[data-cell="'+k+'"]').dispatchEvent(new MouseEvent("click",{bubbles:true}));
  const go=i=>document.querySelector('.steps [data-go="'+i+'"]').click();
  const color=k=>document.querySelector('button[data-ink="'+k+'"]').click();
- const input=()=>document.querySelector('#modelTitle');
  const model=${JSON.stringify(model)};
  go(0); for(const k of [...document.querySelectorAll('[data-cell]')].map(x=>x.dataset.cell))c(k);
  go(1); for(const [i,k] of Object.keys(model.layers).entries()){const rows=model.layers[k].join('');for(let j=0;j<9;j++){color(rows[j]);c('l'+i+'-'+j);}}
@@ -84,11 +84,11 @@ try{
  const altered='oF-1-2';c(altered);if(document.querySelector('#lockDims').getAttribute('aria-pressed')!=='false')throw Error('Dimension lock remained valid when the edge changed');c(altered);
  }
  }
- go(3);input().value='Workshop Test';input().dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#download').click();})()`);
+ go(3);if(document.querySelector('#modelTitle'))throw Error('Unexpected title field');document.querySelector('#download').click();})()`);
  assert.match(await js("document.querySelector('#feedback').textContent"),/PDF downloaded/);
- const name=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Workshop Test.pdf"));
+ const name=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Puzzle Cube Sketching - Marigold.pdf"));
  const a=await readFile(join(downloads,name),"ascii");
- assert.match(a,/^%PDF-1.4/);assert.match(a,/\/Count 5/);assert.ok(a.includes("Locked Dimensions:"));assert.match(a,/Piece F  \/  4 Cubes/);assert.match(a,/Middle Layer/);assert.ok(a.includes("1 0.78 0.475 rg"), "export contains the A fill");
+ assert.match(a,/^%PDF-1.4/);assert.ok(a.includes("/Title (Puzzle Cube Sketching: Marigold)"));assert.match(a,/\/Count 5/);assert.ok(a.includes("Locked Dimensions:"));assert.match(a,/Piece F  \/  4 Cubes/);assert.match(a,/Middle Layer/);assert.ok(a.includes("1 0.78 0.475 rg"), "export contains the A fill");
  const id=a.match(/Submission ID: ([0-9a-f]{32})/)[1];
  const xref=+a.match(/startxref\n(\d+)/)[1];
  assert.equal(a.slice(xref,xref+4),"xref");
@@ -96,8 +96,9 @@ try{
  obj.forEach((o,i)=>assert.equal(a.slice(o,o+String(i+1).length+6),(i+1)+" 0 obj"));
  assert.equal([...a.matchAll(/stream\n/g)].length,10);
  for(const s of a.matchAll(/\/Length (\d+) >>\nstream\n([\s\S]*?)endstream/g))assert.equal(s[2].length,+s[1]);
- await js("document.querySelector('#modelTitle').value='Workshop Test Repeat'; document.querySelector('#modelTitle').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#download').click()");
- const secondName=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Workshop Test Repeat.pdf"));
+ await rename(join(downloads,name),join(downloads,"first-copy.pdf"));
+ await js("document.querySelector('#download').click()");
+ const secondName=await eventually(async()=> (await readdir(downloads)).find(n=>n===name));
  const b=await readFile(join(downloads,secondName),"ascii");
  assert.notEqual(b.match(/Submission ID: ([0-9a-f]{32})/)[1],id);
  await call("Emulation.setDeviceMetricsOverride",{width:390,height:740,deviceScaleFactor:1,mobile:false});

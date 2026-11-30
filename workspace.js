@@ -17,7 +17,7 @@ const reduce=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function cellsOf(e){return [e.layers.bottom,e.layers.middle,e.layers.top].flatMap((rows,z)=>rows.flatMap((r,j)=>Array.from(r,(piece,x)=>({x,y:2-j,z,piece}))));}
 const letters=()=>[...new Set(cellsOf(example).map(c=>c.piece))].sort();
 const validKey=k=>letters().includes(k);
-function load(){let raw=records[example.id];state={title:typeof raw?.title==="string"?raw.title.slice(0,65):"",marks:{},locks:{},step:0};if(raw?.marks&&typeof raw.marks==="object")for(const [k,v] of Object.entries(raw.marks)) if(/^(?:v[0-3]-[0-2]{3}[0-5]|l[0-2]-[0-8]|p[A-F]-[0-2]-[0-8]|o[A-F]-[0-2]-[0-8])$/.test(k)&&validKey(v))state.marks[k]=v;
+function load(){let raw=records[example.id];state={marks:{},locks:{},step:0};if(raw?.marks&&typeof raw.marks==="object")for(const [k,v] of Object.entries(raw.marks)) if(/^(?:v[0-3]-[0-2]{3}[0-5]|l[0-2]-[0-8]|p[A-F]-[0-2]-[0-8]|o[A-F]-[0-2]-[0-8])$/.test(k)&&validKey(v))state.marks[k]=v;
 if(raw?.locks&&typeof raw.locks==="object")for(const k of letters())if(typeof raw.locks[k]==="string")state.locks[k]=raw.locks[k];
 step=Number.isInteger(raw?.step)&&raw.step>=0&&raw.step<4?raw.step:0;selected=activePart=refPiece="A";past=[];isoCoordinate=[0,0,0];resetView();pose={};mode="assembled";animation=0;gen++;}
 function save(){state.step=step;records[example.id]=state;try{localStorage.setItem(storageKey,JSON.stringify(records));}catch{}}
@@ -112,8 +112,7 @@ function drawWork(focusKey){
  }
  if(step===3){const st=status(),total=st.parts.reduce((n,p)=>n+p.n,0),done=st.parts.filter(p=>p.n>=4&&p.connected).length;
  const section=(i,cards)=>'<section class="reviewSection"><div class="reviewHead"><h3>'+tabs[i]+'</h3><button data-go="'+i+'">Edit '+tabs[i]+'</button></div><div class="board reviewGrid">'+cards+"</div></section>";
- $("work").innerHTML=section(0,viewNames.map((v,i)=>card(v,cubeGraphic(i,false))).join(""))+section(1,layerNames.map((v,i)=>card(v,gridGraphic("l"+i+"-",v,false))).join(""))+'<section class="reviewSection partReview"><div class="reviewHead"><h3>Pieces</h3><button data-go="2">Edit Pieces</button></div>'+letters().map(k=>'<section class="partPacket"><h4>Piece '+k+' · '+partCells(k).length+' unit cubes · '+(dimensionState(k).locked?"Dimensions Locked":"Dimensions Not Locked")+'</h4><div class="board reviewGrid">'+pieceBoard(k,false)+'</div></section>').join("")+'</section>'+'<div class="export"><p class="intro">'+st.cube+' / 4 Views Filled · '+st.layers+' / 3 Layers Filled · '+done+' / '+letters().length+' Pieces Meet Size and Connection Rules · '+total+' / 27 Unit Cubes in Pieces</p><label for="modelTitle">Submission Title</label> <input id="modelTitle" maxlength="65" placeholder="e.g., Bluebell Sketches"> <button class="primary" id="download">Download Submission</button><p class="note">Your PDF includes all four drawings and the locked dimensions for each piece.</p></div>';
- $("modelTitle").value=state.title;
+ $("work").innerHTML=section(0,viewNames.map((v,i)=>card(v,cubeGraphic(i,false))).join(""))+section(1,layerNames.map((v,i)=>card(v,gridGraphic("l"+i+"-",v,false))).join(""))+'<section class="reviewSection partReview"><div class="reviewHead"><h3>Pieces</h3><button data-go="2">Edit Pieces</button></div>'+letters().map(k=>'<section class="partPacket"><h4>Piece '+k+' · '+partCells(k).length+' unit cubes · '+(dimensionState(k).locked?"Dimensions Locked":"Dimensions Not Locked")+'</h4><div class="board reviewGrid">'+pieceBoard(k,false)+'</div></section>').join("")+'</section>'+'<div class="export"><p class="intro">'+st.cube+' / 4 Views Filled · '+st.layers+' / 3 Layers Filled · '+done+' / '+letters().length+' Pieces Meet Size and Connection Rules · '+total+' / 27 Unit Cubes in Pieces</p><button class="primary" id="download">Download Submission</button><p class="note">Your PDF includes all four drawings and the locked dimensions for each piece.</p></div>';
  for(const [i,card] of [...$("work").querySelectorAll(".reviewGrid .card")].entries()){const b=document.createElement("button"); b.className="enlarge"; b.dataset.zoom=i; b.textContent="Enlarge"; b.setAttribute("aria-label","Enlarge "+card.querySelector("h4").textContent); card.append(b);}
  }
  if(focusKey)document.querySelector('[data-cell="'+focusKey+'"]')?.focus({preventScroll:true});
@@ -126,7 +125,6 @@ $("tools").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.data
 $("work").onclick=e=>{const c=e.target.closest("[data-cell]"),b=e.target.closest("button");if(c)edit(c.dataset.cell);else if(b?.dataset.go!==undefined)go(+b.dataset.go);else if(b?.dataset.part){activePart=b.dataset.part;selected=activePart;drawWork();$("work").querySelector('[data-part="'+activePart+'"]')?.focus();}else if(b?.dataset.zoom!==undefined){const card=b.closest(".card");$("zoomTitle").textContent=card.querySelector("h4").textContent;$("zoomGraphic").replaceChildren(card.querySelector("svg").cloneNode(true));$("zoom").showModal();}else if(b?.id==="lockDims")lockActive();else if(b?.id==="placeIso"){const key=isoKey(activePart,...isoCoordinate);edit(key,true);$("placeIso").focus();}else if(b?.id==="download")exportPdf();};
 $("work").onkeydown=e=>{if(e.target.dataset.cell&&(e.key==="Enter"||e.key===" ")){e.preventDefault();edit(e.target.dataset.cell);}};
 $("work").onchange=e=>{if(e.target.dataset.isoAxis!==undefined)isoCoordinate[+e.target.dataset.isoAxis]=+e.target.value;};
-$("work").oninput=e=>{if(e.target.id==="modelTitle"){state.title=e.target.value;save();}};
 $("choose").innerHTML=data.map(e=>el("option",{value:e.id},e.title)).join("");$("choose").value=example.id;
 $("choose").onchange=e=>{save();example=data.find(x=>x.id===e.target.value)||data[0];load();drawWork();drawReference(true);$("feedback").textContent="";};
 
@@ -211,17 +209,16 @@ function pdf(title,id){
  return new Blob([file],{type:"application/pdf"});
 }
 function exportPdf(){
- const title=state.title.trim(),s=status(),errors=[];
- if(!title)errors.push("enter a submission title");
+ const title="Puzzle Cube Sketching: "+example.title,s=status(),errors=[];
  if(s.cube!==4)errors.push("fill all four whole-cube views");
  if(s.layers!==3)errors.push("fill all three layer grids");
  if(s.parts.some(p=>p.n<4||!p.connected))errors.push("give each piece at least four face-connected unit cubes");
  if(s.parts.some(p=>!p.locked))errors.push("lock the aligned dimensions for each piece");
  if(s.parts.reduce((n,p)=>n+p.n,0)!==27)errors.push("make the pieces total 27 unit cubes");
- if(errors.length){$("feedback").textContent="Before you download: "+errors.join("; ")+". The app checks completeness, not whether your sketch matches the reference.";if(!title)$("modelTitle").focus();return;}
+ if(errors.length){$("feedback").textContent="Before you download: "+errors.join("; ")+". The app checks completeness, not whether your sketch matches the reference.";return;}
  const rand=crypto.getRandomValues(new Uint8Array(16)),id=Array.from(rand,n=>n.toString(16).padStart(2,"0")).join("");
  const href=URL.createObjectURL(pdf(title,id)),a=document.createElement("a");a.href=href;
- a.download=(title.replace(/[^\p{L}\p{N} _-]+/gu,"").trim()||"Puzzle Cube Submission")+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
+ a.download="Puzzle Cube Sketching - "+example.title+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
  $("feedback").textContent="PDF downloaded. Upload it to your assignment in Google Classroom.";
 }
 load();drawWork();drawReference(true);
