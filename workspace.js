@@ -11,16 +11,68 @@ const intros=["Keep the same top face up. Turn the physical cube one quarter tur
 "Break Apart the reference cube to see each piece’s labeled faces. Keep those directions in your Top, Front, and Right Side drawings. Rotate your isometric sketch to inspect it, then use Lock Dimensions to check your work.",
 "Check every view, layer, and loose piece against the physical cube. Then download one PDF to turn in."];
 const storageKey="multiview-puzzle-cube-drafts-v1";
-let records={}; try{ const raw=JSON.parse(localStorage.getItem(storageKey)||"{}");if(raw&&typeof raw==="object")records=raw; }catch{}
-let example=data.find(e=>e.id==="bluebell")||data[0], state, step=0, selected="A", activePart="A", past=[], isoCoordinate=[0,0,0], isoView={}, refPiece="A", view={yaw:-Math.PI/4,pitch:.61548}, pose={}, mode="assembled", animation=0, gen=0;
+const progressFormat="multiview-puzzle-cube-progress", progressVersion=1;
+const maxProgressBytes=64*1024, partPattern=/^[A-F]$/;
+const recordObject=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+let records={}, browserStorage=true;
+try{const raw=JSON.parse(localStorage.getItem(storageKey)||"{}");if(recordObject(raw))records=raw;}catch{browserStorage=false;}
+let example=data.find(e=>e.id===records._lastCube)||data.find(e=>e.id==="bluebell")||data[0], state, step=0, selected="A", activePart="A", past=[], isoCoordinate=[0,0,0], isoView={}, refPiece="A", view={yaw:-Math.PI/4,pitch:.61548}, pose={}, mode="assembled", animation=0, gen=0;
 const reduce=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function cellsOf(e){return [e.layers.bottom,e.layers.middle,e.layers.top].flatMap((rows,z)=>rows.flatMap((r,j)=>Array.from(r,(piece,x)=>({x,y:2-j,z,piece}))));}
 const letters=()=>[...new Set(cellsOf(example).map(c=>c.piece))].sort();
 const validKey=k=>letters().includes(k);
-function load(){let raw=records[example.id];state={marks:{},locks:{},step:0};if(raw?.marks&&typeof raw.marks==="object")for(const [k,v] of Object.entries(raw.marks)) if(/^(?:v[0-3]-[0-2]{3}[0-5]|l[0-2]-[0-8]|p[A-F]-[0-2]-[0-8]|o[A-F]-[0-2]-[0-8])$/.test(k)&&validKey(v))state.marks[k]=v;
-if(raw?.locks&&typeof raw.locks==="object")for(const k of letters())if(typeof raw.locks[k]==="string")state.locks[k]=raw.locks[k];
-step=Number.isInteger(raw?.step)&&raw.step>=0&&raw.step<4?raw.step:0;selected=activePart=refPiece="A";past=[];isoCoordinate=[0,0,0];isoView={};resetView();pose={};mode="assembled";animation=0;gen++;}
-function save(){state.step=step;records[example.id]=state;try{localStorage.setItem(storageKey,JSON.stringify(records));}catch{}}
+function readDraft(raw){
+ const clean={marks:{},locks:{},step:0,activePart:"A"};
+ if(recordObject(raw?.marks))for(const [k,v] of Object.entries(raw.marks)){
+  if(!/^(?:v[0-3]-[0-2]{3}[0-5]|l[0-2]-[0-8]|p[A-F]-[0-2]-[0-8]|o[A-F]-[0-2]-[0-8])$/.test(k)||!validKey(v))continue;
+  if((k[0]==="p"||k[0]==="o")&&k[1]!==v)continue;
+  clean.marks[k]=v;
+ }
+ if(recordObject(raw?.locks))for(const k of letters())if(typeof raw.locks[k]==="string"&&raw.locks[k].length<=100)clean.locks[k]=raw.locks[k];
+ if(Number.isInteger(raw?.step)&&raw.step>=0&&raw.step<4)clean.step=raw.step;
+ if(typeof raw?.activePart==="string"&&partPattern.test(raw.activePart)&&validKey(raw.activePart))clean.activePart=raw.activePart;
+ return clean;
+}
+function progressStatus(message=""){
+ const status=$("progressStatus");
+ const msg=message||(browserStorage?"Save a progress file before leaving. Submit only the finished PDF.":"Browser autosave is unavailable. Save a progress file before leaving.");
+ if(status.textContent!==msg)status.textContent=msg;
+}
+function load(){
+ state=readDraft(records[example.id]);step=state.step;activePart=refPiece=state.activePart;selected=step===2?activePart:"A";past=[];isoCoordinate=[0,0,0];isoView={};resetView();pose={};mode="assembled";animation=0;gen++;
+}
+function save(){
+ state.step=step;state.activePart=activePart;records[example.id]=state;records._lastCube=example.id;
+ try{localStorage.setItem(storageKey,JSON.stringify(records));browserStorage=true;}catch{browserStorage=false;}
+ progressStatus();
+}
+function progressDownload(){
+ save();
+ const payload={format:progressFormat,version:progressVersion,cube:example.id,draft:state};
+ const href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)+"\n"],{type:"application/json"})),a=document.createElement("a");
+ a.href=href;a.download="Puzzle Cube Progress - "+example.title+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
+ progressStatus("Progress download requested. Keep the .json file and use Load Progress next time. Submit only the PDF.");
+}
+async function progressImport(file){
+ if(!file)return;
+ try{
+  if(file.size>maxProgressBytes)throw Error();
+  const payload=JSON.parse(await file.text());
+  if(!recordObject(payload)||payload.format!==progressFormat||payload.version!==progressVersion||!recordObject(payload.draft)||!recordObject(payload.draft.marks)||!recordObject(payload.draft.locks))throw Error();
+  const target=data.find(e=>e.id===payload.cube);
+  if(!target)throw Error();
+  const original=example;example=target;
+  const incoming=readDraft(payload.draft);example=original;
+  if(Object.keys(incoming.marks).length!==Object.keys(payload.draft.marks).length||Object.keys(incoming.locks).length!==Object.keys(payload.draft.locks).length)throw Error();
+  const existing=target===example?state:records[target.id];
+  if(Object.keys(existing?.marks||{}).length&&!window.confirm("Replace this browser's work for "+target.title+" with the progress file? Other cubes will not change.")){progressStatus("Load canceled. Your current work was not changed.");return;}
+  records[target.id]=incoming;example=target;$("choose").value=target.id;load();save();drawWork();drawReference(true);$("feedback").textContent="";
+  progressStatus("Loaded progress for "+target.title+(browserStorage?".":". Browser autosave is unavailable, so save a new file before leaving."));
+ }catch{progressStatus("That progress file could not be loaded. Choose a .json file from Save Progress, not a submission PDF. Your work was not changed.");}
+}
+$("saveProgress").onclick=progressDownload;
+$("loadProgress").onclick=()=>$("progressFile").click();
+$("progressFile").onchange=e=>{const file=e.currentTarget.files[0];e.currentTarget.value="";void progressImport(file);};
 const homePose=()=>({yaw:-Math.PI/4,pitch:.61548});
 const studentPose=k=>isoView[k]??=homePose();
 function resetView(){view=homePose();}
@@ -84,13 +136,18 @@ const orthoEdges=[["Back","Front","Left","Right"],["Top","Bottom","Left","Right"
 const isoKey=(k,x,y,z)=>"p"+k+"-"+(2-z)+"-"+((2-y)*3+x);
 function ortho(k,i,interactive){return gridGraphic("o"+k+"-"+i+"-",orthoNames[i],interactive,k,interactive?orthoEdges[i]:i===0?"Front Edge":i===1?"Width":"Front at Left");}
 function isoDrawing(k,interactive){
- const cells=partCells(k),pose=interactive?studentPose(k):homePose(),w=230,h=170,scale=29;let bed="";
+ const cells=partCells(k),pose=interactive?studentPose(k):homePose(),w=230,h=170,scale=29;let bed="",front="";
+ if(interactive){
+ const {proj}=projection(pose.yaw,pose.pitch,w,h,scale);
+ const point=proj([0,-1.82,-1.5]),edge=[proj([-.34,-1.54,-1.5]),proj([.34,-1.54,-1.5])];
+ front=el("line",{x1:edge[0][0],y1:edge[0][1],x2:edge[1][0],y2:edge[1][1],stroke:"#006656","stroke-width":2,"pointer-events":"none"})+faceLabel(point[0],point[1],"FRONT");
+ }
  if(interactive&&pose.pitch>=0){
  const {proj}=projection(pose.yaw,pose.pitch,w,h,scale);
  const grid=(x,y)=>proj([x-1.5,y-1.5,-1.5]).slice(0,2).join(",");
  for(let y=0;y<3;y++)for(let x=0;x<3;x++){const key=isoKey(k,x,y,0);if(state.marks[key])continue;bed+=el("polygon",{points:[[x,y],[x+1,y],[x+1,y+1],[x,y+1]].map(p=>grid(...p)).join(" "),fill:"#eef5f3",stroke:"#94aca8","stroke-width":"1","data-cell":key,tabindex:selected==="erase"?-1:0,role:"button","aria-label":"Add base unit at "+(x+1)+", "+(y+1)});}
  }
- return bed+(cells.length?model(cells,{...pose,w,h,scale,isoPart:interactive?k:null,pieceLabels:interactive}):!interactive?alphabet(115,85,"Not Started",12):pose.pitch<0?alphabet(115,85,"Tilt up to see the base",11):"");
+ return bed+(cells.length?model(cells,{...pose,w,h,scale,isoPart:interactive?k:null,pieceLabels:interactive}):!interactive?alphabet(115,85,"Not Started",12):pose.pitch<0?alphabet(115,85,"Tilt up to see the base",11):"")+front;
 }
 function partIso(k,interactive){
  const graphic=svg(230,170,"Piece "+k+" Isometric",isoDrawing(k,interactive));
@@ -159,7 +216,7 @@ work.addEventListener("pointermove",e=>{const d=isoDrag;if(d?.id!==e.pointerId)r
  const p=studentPose(activePart);p.yaw+=dx*.014;p.pitch=Math.max(-1.52,Math.min(1.52,p.pitch+dy*.014));d.x=e.clientX;d.y=e.clientY;redrawIso();
 });
 for(const ev of ["pointerup","pointercancel","lostpointercapture"])work.addEventListener(ev,e=>{if(isoDrag?.id===e.pointerId)isoDrag=null;});
-$("work").onclick=e=>{if(suppressIsoClick&&e.detail&&e.target.closest(".isoViewport")){suppressIsoClick=false;return;}const c=e.target.closest("[data-cell]"),b=e.target.closest("button");if(c)edit(c.dataset.cell);else if(b?.dataset.go!==undefined)go(+b.dataset.go);else if(b?.dataset.part){activePart=b.dataset.part;selected=activePart;drawWork();$("work").querySelector('[data-part="'+activePart+'"]')?.focus();}else if(b?.dataset.zoom!==undefined){const card=b.closest(".card");$("zoomTitle").textContent=card.querySelector("h4").textContent;$("zoomGraphic").replaceChildren(card.querySelector("svg").cloneNode(true));$("zoom").showModal();}else if(b?.dataset.isoTurn||b?.dataset.isoTilt||b?.dataset.isoReset!==undefined){
+$("work").onclick=e=>{if(suppressIsoClick&&e.detail&&e.target.closest(".isoViewport")){suppressIsoClick=false;return;}const c=e.target.closest("[data-cell]"),b=e.target.closest("button");if(c)edit(c.dataset.cell);else if(b?.dataset.go!==undefined)go(+b.dataset.go);else if(b?.dataset.part){activePart=b.dataset.part;selected=activePart;save();drawWork();$("work").querySelector('[data-part="'+activePart+'"]')?.focus();}else if(b?.dataset.zoom!==undefined){const card=b.closest(".card");$("zoomTitle").textContent=card.querySelector("h4").textContent;$("zoomGraphic").replaceChildren(card.querySelector("svg").cloneNode(true));$("zoom").showModal();}else if(b?.dataset.isoTurn||b?.dataset.isoTilt||b?.dataset.isoReset!==undefined){
  if(b.dataset.isoReset!==undefined)isoView[activePart]=homePose();
  else if(b.dataset.isoTurn)spin(studentPose(activePart),+b.dataset.isoTurn);
  else tilt(studentPose(activePart),+b.dataset.isoTilt);
@@ -168,7 +225,7 @@ $("work").onclick=e=>{if(suppressIsoClick&&e.detail&&e.target.closest(".isoViewp
 $("work").onkeydown=e=>{if(e.target.dataset.cell&&(e.key==="Enter"||e.key===" ")){e.preventDefault();edit(e.target.dataset.cell);}};
 $("work").onchange=e=>{if(e.target.dataset.isoAxis!==undefined)isoCoordinate[+e.target.dataset.isoAxis]=+e.target.value;};
 $("choose").innerHTML=data.map(e=>el("option",{value:e.id},e.title)).join("");$("choose").value=example.id;
-$("choose").onchange=e=>{save();example=data.find(x=>x.id===e.target.value)||data[0];load();drawWork();drawReference(true);$("feedback").textContent="";};
+$("choose").onchange=e=>{save();example=data.find(x=>x.id===e.target.value)||data[0];load();save();drawWork();drawReference(true);$("feedback").textContent="";};
 
 
 const slots=[[-168,-79],[0,-79],[168,-79],[-168,77],[0,77],[168,77]];
@@ -269,5 +326,5 @@ function exportPdf(){
  a.download="Puzzle Cube Sketching - "+example.title+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
  $("feedback").textContent="PDF downloaded. Upload it to your assignment in Google Classroom.";
 }
-load();drawWork();drawReference(true);
+load();progressStatus();drawWork();drawReference(true);
 })();
