@@ -8,20 +8,22 @@ const tabs=["Whole Cube","Layers","Pieces","Review & Download"];
 const viewNames=["Start","Quarter Turn","Half Turn","Three-Quarter Turn"], layerNames=["Top Layer","Middle Layer","Bottom Layer"];
 const intros=["Keep the same top face up. Turn the physical cube one quarter turn in the same direction between sketches.",
 "Look down at each separate 3 × 3 layer. Keep the front edge at the bottom, just as in Start.",
-"Draw each piece from Top, Front, and Right Side, then build its isometric sketch. Use Lock Dimensions to check that corresponding edges line up.",
+"Break Apart the reference cube to see each piece’s labeled faces. Keep those directions in your Top, Front, and Right Side drawings. Rotate your isometric sketch to inspect it, then use Lock Dimensions to check your work.",
 "Check every view, layer, and loose piece against the physical cube. Then download one PDF to turn in."];
 const storageKey="multiview-puzzle-cube-drafts-v1";
 let records={}; try{ const raw=JSON.parse(localStorage.getItem(storageKey)||"{}");if(raw&&typeof raw==="object")records=raw; }catch{}
-let example=data.find(e=>e.id==="bluebell")||data[0], state, step=0, selected="A", activePart="A", past=[], isoCoordinate=[0,0,0], refPiece="A", view={yaw:-Math.PI/4,pitch:.61548}, pose={}, mode="assembled", animation=0, gen=0;
+let example=data.find(e=>e.id==="bluebell")||data[0], state, step=0, selected="A", activePart="A", past=[], isoCoordinate=[0,0,0], isoView={}, refPiece="A", view={yaw:-Math.PI/4,pitch:.61548}, pose={}, mode="assembled", animation=0, gen=0;
 const reduce=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function cellsOf(e){return [e.layers.bottom,e.layers.middle,e.layers.top].flatMap((rows,z)=>rows.flatMap((r,j)=>Array.from(r,(piece,x)=>({x,y:2-j,z,piece}))));}
 const letters=()=>[...new Set(cellsOf(example).map(c=>c.piece))].sort();
 const validKey=k=>letters().includes(k);
 function load(){let raw=records[example.id];state={marks:{},locks:{},step:0};if(raw?.marks&&typeof raw.marks==="object")for(const [k,v] of Object.entries(raw.marks)) if(/^(?:v[0-3]-[0-2]{3}[0-5]|l[0-2]-[0-8]|p[A-F]-[0-2]-[0-8]|o[A-F]-[0-2]-[0-8])$/.test(k)&&validKey(v))state.marks[k]=v;
 if(raw?.locks&&typeof raw.locks==="object")for(const k of letters())if(typeof raw.locks[k]==="string")state.locks[k]=raw.locks[k];
-step=Number.isInteger(raw?.step)&&raw.step>=0&&raw.step<4?raw.step:0;selected=activePart=refPiece="A";past=[];isoCoordinate=[0,0,0];resetView();pose={};mode="assembled";animation=0;gen++;}
+step=Number.isInteger(raw?.step)&&raw.step>=0&&raw.step<4?raw.step:0;selected=activePart=refPiece="A";past=[];isoCoordinate=[0,0,0];isoView={};resetView();pose={};mode="assembled";animation=0;gen++;}
 function save(){state.step=step;records[example.id]=state;try{localStorage.setItem(storageKey,JSON.stringify(records));}catch{}}
-function resetView(){view={yaw:-Math.PI/4,pitch:.61548};}
+const homePose=()=>({yaw:-Math.PI/4,pitch:.61548});
+const studentPose=k=>isoView[k]??=homePose();
+function resetView(){view=homePose();}
 const geom=[
  {n:[1,0,0],label:"Right",p:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]},
  {n:[-1,0,0],label:"Left",p:[[0,0,0],[0,1,0],[0,1,1],[0,0,1]]},
@@ -34,11 +36,17 @@ const round=x=>+x.toFixed(3);
 const color=k=>colors[k]||"#fafdff";
 const mix=(hex,f=1)=>"#"+hex.slice(1).match(/../g).map(v=>Math.round(parseInt(v,16)*f).toString(16).padStart(2,"0")).join("");
 const alphabet=(x,y,k,size=11, fill="#162638")=>el("text",{x:round(x),y:round(y),"font-size":size,fill,"text-anchor":"middle","dominant-baseline":"central","pointer-events":"none"},k);
+function projection(yaw,pitch,w,h,scale,dx=0,dy=0){
+ const C=Math.cos(yaw),S=Math.sin(yaw),U=Math.sin(pitch),V=Math.cos(pitch);
+ const rot=([x,y,z])=>[x*C-y*S,x*S+y*C,z],depth=p=>-p[1]*V+p[2]*U;
+ const proj=p=>{const a=rot(p);return [round(w/2+dx+scale*a[0]),round(h/2+dy-scale*(a[1]*U+a[2]*V)),depth(a)];};
+ return {rot,depth,proj};
+}
+const faceLabel=(x,y,name)=>el("text",{x:round(x),y:round(y),"font-size":12,"font-weight":750,fill:"#172f37",stroke:"#fff","stroke-width":2.8,"stroke-linejoin":"round","paint-order":"stroke","text-anchor":"middle","dominant-baseline":"central","pointer-events":"none","data-orientation":name},name);
 function model(cells, options={}){
-const {yaw=-Math.PI/4,pitch=.61548,w=260,h=220,scale=40,worksheet=null,labels=false,letterFaces=false,interactive=false,isoPart=null,scaleOf=1,dx=0,dy=0,offsets={},center=[1.5,1.5,1.5]}=options;
-const C=Math.cos(yaw),S=Math.sin(yaw),U=Math.sin(pitch),V=Math.cos(pitch);
-const rot=([x,y,z])=>[x*C-y*S,x*S+y*C,z];const depth=p=>-p[1]*V+p[2]*U;
-const proj=p=>{const a=rot(p);return [round(w/2+dx+scale*scaleOf*a[0]),round(h/2+dy-scale*scaleOf*(a[1]*U+a[2]*V)),depth(a)];};
+const {yaw=-Math.PI/4,pitch=.61548,w=260,h=220,scale=40,worksheet=null,labels=false,pieceLabels=false,letterFaces=false,interactive=false,isoPart=null,scaleOf=1,dx=0,dy=0,offsets={},center=[1.5,1.5,1.5]}=options;
+const {rot,depth,proj}=projection(yaw,pitch,w,h,scale*scaleOf,dx,dy);
+const labelFaces=new Map();
 const has=new Set(cells.map(c=>[c.x,c.y,c.z,offsets[c.piece]?c.piece:""].join(",")));const faces=[], names=[];
 for(const cell of cells){
  const origin=[cell.x,cell.y,cell.z],offset=offsets[cell.piece]||[0,0,0]; for(let fi=0;fi<geom.length;fi++){
@@ -49,10 +57,11 @@ for(const cell of cells){
  const props={points:pts.map(p=>p.slice(0,2).join(",")).join(" "),fill:col,stroke:mark?"#536178":"#a4b8bb","stroke-width":mark?".8":"1","stroke-linejoin":"round"};
  if(key&&interactive)Object.assign(props,{"data-cell":key,tabindex:"0",role:"button","aria-label":f.label+" face, unit "+(cell.x+1)+", "+(cell.y+1)+", "+(cell.z+1)+(mark?", piece "+mark:", blank")});
  if(isoPart){const dst=selected==="erase"?origin:origin.map((a,i)=>a+f.n[i]);if(dst.every(a=>a>=0&&a<3)){Object.assign(props,{"data-cell":isoKey(isoPart,...dst),"data-found":origin.join(","),tabindex:"0",role:"button","aria-label":(selected==="erase"?"Remove":"Add")+" unit at "+dst.map(a=>a+1).join(", ")});}}
+ if(pieceLabels&&lit>.19&&mid[2]>(labelFaces.get(fi)?.[2]??-Infinity))labelFaces.set(fi,mid);
  faces.push({d:mid[2],s:el("polygon",props)+((key||letterFaces)&&mark?alphabet(mid[0],mid[1],mark):"")});
  }}
  if(labels)for(const f of geom)if(depth(rot(f.n))>.22){const mid=proj(f.n.map(a=>a*1.53));names.push(el("rect",{x:mid[0]-23,y:mid[1]-9,width:46,height:18,rx:6,fill:"#173937",opacity:.84})+alphabet(mid[0],mid[1],f.label,10,"#fff"));}
- return faces.sort((a,b)=>a.d-b.d).map(f=>f.s).join("")+names.join("");
+ return faces.sort((a,b)=>a.d-b.d).map(f=>f.s).join("")+names.join("")+[...labelFaces].map(([i,p])=>faceLabel(p[0],p[1],geom[i].label)).join("");
 }
 const svg=(w,h,label,inner)=>el("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 "+w+" "+h,role:"group","aria-label":label},inner);
 const cubeCells=Array.from({length:27},(_,i)=>({x:i%3,y:Math.floor(i/3)%3,z:Math.floor(i/9),piece:""}));
@@ -62,20 +71,33 @@ function gridGraphic(key,label,interactive,part=null,edgeLabel="Front"){
  let out="";for(let i=0;i<9;i++){const x=39+i%3*24,y=15+Math.floor(i/3)*24,which=key+i,v=state.marks[which];const props={points:[[x,y],[x+24,y],[x+24,y+24],[x,y+24]].map(p=>p.join(",")).join(" "),fill:v?color(v):color(),stroke:"#7f9ea1","stroke-width":1};
  if(interactive)Object.assign(props,{"data-cell":which,tabindex:0,role:"button","aria-label":label+", row "+(1+Math.floor(i/3))+", column "+(1+i%3)+(v?", piece "+v:", blank")});
  out+=el("polygon",props)+(v?alphabet(x+12,y+12,v,12):"");}
- out+=el("rect",{x:39,y:15,width:72,height:72,fill:"none",stroke:"#1f3547","stroke-width":2,"pointer-events":"none"})+alphabet(75,98,edgeLabel,9);
+ out+=el("rect",{x:39,y:15,width:72,height:72,fill:"none",stroke:"#1f3547","stroke-width":2,"pointer-events":"none"});
+ if(Array.isArray(edgeLabel)){
+  const at=[[75,7],[75,98],[20,51],[130,51]];
+  out+=edgeLabel.map((name,i)=>alphabet(...at[i],name,9)).join("");
+ }else out+=alphabet(75,98,edgeLabel,9);
  return svg(150,107,label,out);
 }
 function partCells(k){return Array.from({length:27},(_,n)=>n).filter(n=>state.marks["p"+k+"-"+Math.floor(n/9)+"-"+n%9]).map(n=>({x:n%3,y:2-Math.floor((n%9)/3),z:2-Math.floor(n/9),piece:k}));}
 const orthoNames=["Top","Front","Right Side","Isometric"], arrangement=[0,3,1,2];
+const orthoEdges=[["Back","Front","Left","Right"],["Top","Bottom","Left","Right"],["Top","Bottom","Front","Back"]];
 const isoKey=(k,x,y,z)=>"p"+k+"-"+(2-z)+"-"+((2-y)*3+x);
-function ortho(k,i,interactive){return gridGraphic("o"+k+"-"+i+"-",orthoNames[i],interactive,k,i===0?"Front Edge":i===1?"Width":"Front at Left");}
-function partIso(k,interactive){
- const cells=partCells(k);let bed="";
- if(interactive){const C=Math.SQRT1_2, S=.57735,V=.8165,scale=29,grid=(x,y)=>[round(115+scale*(x+y-3)*C),round(85-scale*((y-x)*C*S-1.5*V))].join(",");
+function ortho(k,i,interactive){return gridGraphic("o"+k+"-"+i+"-",orthoNames[i],interactive,k,interactive?orthoEdges[i]:i===0?"Front Edge":i===1?"Width":"Front at Left");}
+function isoDrawing(k,interactive){
+ const cells=partCells(k),pose=interactive?studentPose(k):homePose(),w=230,h=170,scale=29;let bed="";
+ if(interactive&&pose.pitch>=0){
+ const {proj}=projection(pose.yaw,pose.pitch,w,h,scale);
+ const grid=(x,y)=>proj([x-1.5,y-1.5,-1.5]).slice(0,2).join(",");
  for(let y=0;y<3;y++)for(let x=0;x<3;x++){const key=isoKey(k,x,y,0);if(state.marks[key])continue;bed+=el("polygon",{points:[[x,y],[x+1,y],[x+1,y+1],[x,y+1]].map(p=>grid(...p)).join(" "),fill:"#eef5f3",stroke:"#94aca8","stroke-width":"1","data-cell":key,tabindex:selected==="erase"?-1:0,role:"button","aria-label":"Add base unit at "+(x+1)+", "+(y+1)});}
  }
- return svg(230,170,"Piece "+k+" Isometric",bed+(cells.length?model(cells,{w:230,h:170,scale:29,isoPart:interactive?k:null}):(!interactive?alphabet(115,85,"Not Started",12):"")));
+ return bed+(cells.length?model(cells,{...pose,w,h,scale,isoPart:interactive?k:null,pieceLabels:interactive}):!interactive?alphabet(115,85,"Not Started",12):pose.pitch<0?alphabet(115,85,"Tilt up to see the base",11):"");
 }
+function partIso(k,interactive){
+ const graphic=svg(230,170,"Piece "+k+" Isometric",isoDrawing(k,interactive));
+ if(!interactive)return graphic;
+ return '<div class="isoViewport">'+graphic+'</div><div class="camera isoCamera" aria-label="Isometric View Controls"><button data-iso-turn="-1" aria-label="Rotate Isometric Left">&larr;</button><button data-iso-tilt="-1" aria-label="Tilt Isometric Down">&darr;</button><button data-iso-tilt="1" aria-label="Tilt Isometric Up">&uarr;</button><button data-iso-turn="1" aria-label="Rotate Isometric Right">&rarr;</button><button data-iso-reset>Reset View</button></div>';
+}
+function redrawIso(){const svg=$("work").querySelector(".isoViewport svg");if(svg)svg.innerHTML=isoDrawing(activePart,true);}
 function dimensionState(k){
  const get=(i,axis)=>[...new Set(Array.from({length:9},(_,n)=>n).filter(n=>state.marks["o"+k+"-"+i+"-"+n]).map(n=>axis==="x"?n%3:Math.floor(n/3)))].sort((a,b)=>a-b);
  const span=a=>a.length?a[0]+":"+a.at(-1):"", flip=a=>a.map(n=>2-n).reverse();
@@ -111,7 +133,7 @@ function drawWork(focusKey){
  $("heading").textContent=tabs[step];$("intro").textContent=intros[step];$("back").disabled=step===0;$("next").hidden=step===3;
  $("steps").innerHTML=tabs.map((name,i)=>'<button data-go="'+i+'"'+(i===step?' aria-current="step"':'')+'>'+(i+1)+". "+name+"</button>").join("");
  $("tools").hidden=step===3;
- $("tools").innerHTML=(step<2?letters().map(k=>'<button data-ink="'+k+'" aria-label="Use Piece '+k+'" aria-pressed="'+(selected===k)+'">'+chip(k)+'</button>').join(""):step===2?'<span class="note">Click a grid square to shade it. On Isometric, click the base or an exposed face to add a unit.</span>':"")+(step<3?'<button data-ink="erase" aria-pressed="'+(selected==="erase")+'">Eraser</button><button id="undo" '+(!past.length?'disabled':'')+'>Undo</button>':"");
+ $("tools").innerHTML=(step<2?letters().map(k=>'<button data-ink="'+k+'" aria-label="Use Piece '+k+'" aria-pressed="'+(selected===k)+'">'+chip(k)+'</button>').join(""):step===2?'<span class="note">Click a grid square to shade it. On Isometric, click to add a unit; drag or use the arrow buttons to turn your view.</span>':"")+(step<3?'<button data-ink="erase" aria-pressed="'+(selected==="erase")+'">Eraser</button><button id="undo" '+(!past.length?'disabled':'')+'>Undo</button>':"");
  if(step===0)$("work").innerHTML='<div class="board four">'+viewNames.map((v,i)=>card(v,cubeGraphic(i,true))).join("")+"</div>";
  if(step===1)$("work").innerHTML='<div class="board three">'+layerNames.map((v,i)=>card(v,gridGraphic("l"+i+"-",v,true))).join("")+"</div>";
  if(step===2){const d=dimensionState(activePart),n=partCells(activePart).length;
@@ -125,12 +147,24 @@ function drawWork(focusKey){
  }
  if(focusKey)document.querySelector('[data-cell="'+focusKey+'"]')?.focus({preventScroll:true});
 }
-function go(i){step=Math.max(0,Math.min(3,i));save();drawWork();$("feedback").textContent="";$("heading").focus({preventScroll:true});}
+function go(i){step=Math.max(0,Math.min(3,i));save();drawWork();drawReference();$("feedback").textContent="";$("heading").focus({preventScroll:true});}
 function edit(key,forceToggle=false){let old=state.marks[key],newMark=step===2?(old||(selected==="erase"&&!forceToggle)?null:activePart):selected==="erase"?null:selected;if(old===newMark||(!old&&!newMark))return;past.push({key,old});if(newMark)state.marks[key]=newMark;else delete state.marks[key];save();drawWork(key);}
 $("steps").onclick=e=>{if(e.target.dataset.go!==undefined)go(+e.target.dataset.go);};
 $("next").onclick=()=>go(step+1);$("back").onclick=()=>go(step-1);
 $("tools").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.ink){selected=b.dataset.ink;drawWork();[...$("tools").querySelectorAll("[data-ink]")].find(q=>q.dataset.ink===selected)?.focus();}if(b.id==="undo"){const op=past.pop();if(!op)return;if(op.old)state.marks[op.key]=op.old;else delete state.marks[op.key];save();drawWork(op.key);}};
-$("work").onclick=e=>{const c=e.target.closest("[data-cell]"),b=e.target.closest("button");if(c)edit(c.dataset.cell);else if(b?.dataset.go!==undefined)go(+b.dataset.go);else if(b?.dataset.part){activePart=b.dataset.part;selected=activePart;drawWork();$("work").querySelector('[data-part="'+activePart+'"]')?.focus();}else if(b?.dataset.zoom!==undefined){const card=b.closest(".card");$("zoomTitle").textContent=card.querySelector("h4").textContent;$("zoomGraphic").replaceChildren(card.querySelector("svg").cloneNode(true));$("zoom").showModal();}else if(b?.id==="lockDims")lockActive();else if(b?.id==="placeIso"){const key=isoKey(activePart,...isoCoordinate);edit(key,true);$("placeIso").focus();}else if(b?.id==="download")exportPdf();};
+let isoDrag=null, suppressIsoClick=false;
+const work=$("work");
+work.addEventListener("pointerdown",e=>{const svg=e.target.closest(".isoViewport svg");if(!svg||e.button!==0||!e.isPrimary)return;suppressIsoClick=false;isoDrag={svg,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};});
+work.addEventListener("pointermove",e=>{const d=isoDrag;if(d?.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved){if(Math.hypot(dx,dy)<5)return;d.moved=true;suppressIsoClick=true;d.svg.setPointerCapture(e.pointerId);}
+ const p=studentPose(activePart);p.yaw+=dx*.014;p.pitch=Math.max(-1.52,Math.min(1.52,p.pitch+dy*.014));d.x=e.clientX;d.y=e.clientY;redrawIso();
+});
+for(const ev of ["pointerup","pointercancel","lostpointercapture"])work.addEventListener(ev,e=>{if(isoDrag?.id===e.pointerId)isoDrag=null;});
+$("work").onclick=e=>{if(suppressIsoClick&&e.detail&&e.target.closest(".isoViewport")){suppressIsoClick=false;return;}const c=e.target.closest("[data-cell]"),b=e.target.closest("button");if(c)edit(c.dataset.cell);else if(b?.dataset.go!==undefined)go(+b.dataset.go);else if(b?.dataset.part){activePart=b.dataset.part;selected=activePart;drawWork();$("work").querySelector('[data-part="'+activePart+'"]')?.focus();}else if(b?.dataset.zoom!==undefined){const card=b.closest(".card");$("zoomTitle").textContent=card.querySelector("h4").textContent;$("zoomGraphic").replaceChildren(card.querySelector("svg").cloneNode(true));$("zoom").showModal();}else if(b?.dataset.isoTurn||b?.dataset.isoTilt||b?.dataset.isoReset!==undefined){
+ if(b.dataset.isoReset!==undefined)isoView[activePart]=homePose();
+ else if(b.dataset.isoTurn)spin(studentPose(activePart),+b.dataset.isoTurn);
+ else tilt(studentPose(activePart),+b.dataset.isoTilt);
+ redrawIso();
+ }else if(b?.id==="lockDims")lockActive();else if(b?.id==="placeIso"){const key=isoKey(activePart,...isoCoordinate);edit(key,true);$("placeIso").focus();}else if(b?.id==="download")exportPdf();};
 $("work").onkeydown=e=>{if(e.target.dataset.cell&&(e.key==="Enter"||e.key===" ")){e.preventDefault();edit(e.target.dataset.cell);}};
 $("work").onchange=e=>{if(e.target.dataset.isoAxis!==undefined)isoCoordinate[+e.target.dataset.isoAxis]=+e.target.value;};
 $("choose").innerHTML=data.map(e=>el("option",{value:e.id},e.title)).join("");$("choose").value=example.id;
@@ -148,14 +182,14 @@ function drawReference(structure=false){
  ref.setAttribute("aria-label",split?"Separated puzzle pieces in one viewer":"Rotatable reference cube");
  $("camera").hidden=isWide;$("turns").hidden=isWide;$("partControls").hidden=!split;
  $("split").textContent=split?"Put Together":"Break Apart";$("split").disabled=transition;
- $("refHelp").textContent=split?"Drag any piece directly. Or select a letter below and use the arrows.":"Drag to rotate, or use the arrow buttons. The reference never fills in your sketches.";
+ $("refHelp").textContent=split?"Drag any piece directly, or select its letter and use the arrows.":"Drag to rotate, or use the arrow buttons. The reference never fills in your sketches.";
  if(structure||!$("turns").innerHTML)$("turns").innerHTML=viewNames.map((_,i)=>'<button data-turn="'+i+'" aria-label="'+viewNames[i]+'">'+(i*90)+'°</button>').join("");
  if(!isWide){ref.innerHTML=model(cellsOf(example),{...view,scale:41,labels:true,letterFaces:true});return;}
  if(transition&&amount<.012){ref.innerHTML=model(cellsOf(example),{...view,w:540,h:340,scale:53});return;}
  ref.innerHTML=partsOf().map(([k,cs],i)=>{
   const p=pose[k]??={yaw:-Math.PI/4,pitch:.61548},target=centered(cs);
   const [dx,dy]=slots[i].map(v=>v*amount),center=target.map(v=>1.5+(v-1.5)*amount);
-  return el("g",{"data-spin-piece":k},model(cs,{...p,w:540,h:340,scale:53-24*amount,center,dx,dy})+(split?alphabet(270+dx,231+dy,k,17):""));
+  return el("g",{"data-spin-piece":k},model(cs,{...p,w:540,h:340,scale:53-24*amount,center,dx,dy,pieceLabels:split&&step===2})+(split?alphabet(270+dx,231+dy,k,17):""));
  }).join("");
  if(split&&(structure||!$("partControls").innerHTML))drawPartControls();
 }
