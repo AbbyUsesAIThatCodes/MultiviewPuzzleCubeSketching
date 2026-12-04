@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {readFile,mkdtemp,readdir,rename} from "node:fs/promises";
+import {readFile,mkdtemp,readdir,rename,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {pathToFileURL} from "node:url";
@@ -41,6 +41,9 @@ try{
  await eventually(()=>js("document.querySelector('#split').textContent==='Put Together'"));
  assert.equal(await js("document.querySelectorAll('.reference svg').length"),1);
  assert.equal(await js("document.querySelectorAll('#ref [data-spin-piece]').length"),5);
+ assert.deepEqual(await js("[...document.querySelectorAll('#ref [data-spin-piece]')].map(g=>g.querySelectorAll('[data-floor-cell]').length)"),[9,9,9,9,9]);
+ assert.equal(await js("document.querySelectorAll('#ref [data-floor-front]').length"),5);
+
  assert.equal(await js("getComputedStyle(document.querySelector('#ref text')).userSelect"),"none");
  const geometry=await js("Array.from(document.querySelectorAll('#ref [data-spin-piece]'),s=>s.innerHTML)");
  const point=await js("(()=>{const f=document.querySelector('[data-spin-piece=A] polygon'),p=f.points,m=f.getScreenCTM();return DOMPoint.fromPoint({x:[0,1,2,3].reduce((n,i)=>n+p[i].x,0)/4,y:[0,1,2,3].reduce((n,i)=>n+p[i].y,0)/4}).matrixTransform(m).toJSON()})()");
@@ -64,6 +67,46 @@ try{
   await js("document.querySelector('[data-zoom]').click()");
  assert.ok(await js("document.querySelector('#zoom').open"));
  await js("document.querySelector('#zoom').close()");
+ // Part 3 rotation moves only the camera, not the worksheet or its saved marks.
+ await js("document.querySelector('[data-go=\"2\"]').click();document.querySelector('#split').click()");
+ await eventually(()=>js("document.querySelector('#split').textContent==='Put Together'"));
+ assert.deepEqual(await js("[...document.querySelectorAll('[data-spin-piece=A] [data-orientation]')].map(e=>e.textContent).sort()"),["Front","Right","Top"]);
+ await js("for(let i=0;i<12;i++)document.querySelector('[data-ref-turn=\"1\"]').click();for(let i=0;i<7;i++)document.querySelector('[data-ref-tilt=\"-1\"]').click()");
+ assert.deepEqual(await js("[...document.querySelectorAll('[data-spin-piece=A] [data-orientation]')].map(e=>e.textContent).sort()"),["Back","Bottom","Left"]);
+ assert.ok(await js(`(()=>{
+  const groups=[...document.querySelectorAll("#ref [data-spin-piece]")];
+  return groups.every(g=>{
+   const rects=[...g.querySelectorAll("[data-reference-badge] rect")].map(n=>n.getBBox());
+   return rects.length>0 && rects.every((a,i)=>a.x>=0 && a.y>=0 && a.x+a.width<=540 && a.y+a.height<=340 &&
+    rects.slice(i+1).every(b=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+  });
+ })`+"()"));
+
+ await js("document.querySelector('#split').click()");
+ await eventually(()=>js("!document.querySelector('#split').disabled"));
+ await js("document.querySelector('[data-iso-reset]').click();for(let i=0;i<4;i++)document.querySelector('[data-iso-tilt=\"-1\"]').click()");
+ assert.match(await js("document.querySelector('.isoViewport svg').textContent"),/Use Reset View to see the base/);
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),0);
+ await js("document.querySelector('[data-iso-tilt=\"1\"]').click()");
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),9);
+ await js("document.querySelector('[data-iso-tilt=\"-1\"]').click();document.querySelector('[data-iso-reset]').click()");
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),9);
+ const bed=(await js("document.querySelector('.isoViewport polygon[data-cell]').getAttribute('points')"));
+ const saved=await js("localStorage.getItem('multiview-puzzle-cube-drafts-v1')");
+ await js("document.querySelector('[data-iso-turn=\"1\"]').click()");
+ assert.notEqual(await js("document.querySelector('.isoViewport polygon[data-cell]').getAttribute('points')"),bed);
+ assert.equal(await js("localStorage.getItem('multiview-puzzle-cube-drafts-v1')"),saved);
+ const bedAt=async()=>js("(()=>{const f=document.querySelector('.isoViewport polygon[data-cell]'),p=f.points,m=f.getScreenCTM();return new DOMPoint((p[0].x+p[2].x)/2,(p[0].y+p[2].y)/2).matrixTransform(m).toJSON()})()");
+ const dragFrom=await bedAt();
+ for(const [type,dx,dy,buttons] of [["mousePressed",0,0,1],["mouseMoved",20,6,1],["mouseReleased",20,6,0]])await call("Input.dispatchMouseEvent",{type,x:dragFrom.x+dx,y:dragFrom.y+dy,button:"left",buttons,clickCount:type==="mouseMoved"?0:1});
+ assert.equal(await js("localStorage.getItem('multiview-puzzle-cube-drafts-v1')"),saved,"drag must not place a cube");
+ const cellKey=await js("document.querySelector('.isoViewport polygon[data-cell]').dataset.cell");
+ const clickAt=await bedAt();
+ for(const [type,buttons] of [["mousePressed",1],["mouseReleased",0]])await call("Input.dispatchMouseEvent",{type,x:clickAt.x,y:clickAt.y,button:"left",buttons,clickCount:1});
+ assert.equal(await js("JSON.parse(localStorage.getItem('multiview-puzzle-cube-drafts-v1')).bluebell.marks["+JSON.stringify(cellKey)+"]"),"A","click a rotated base cell to place at its original coordinates");
+ assert.ok(await js("document.querySelectorAll('.isoViewport [data-orientation]').length>1"));
+ await js("document.querySelector('[data-iso-reset]').click()");
+ assert.equal(await js("document.querySelector('[aria-label=\"Isometric View Controls\"] [data-iso-reset]')!==null"),true);
  const model=demo.find(e=>e.id==="marigold");
  await js(`(()=>{const el=document.querySelector('#choose');el.value='marigold';el.dispatchEvent(new Event('change'));})();`);
  await js(`(()=>{const c=k=>document.querySelector('[data-cell="'+k+'"]').dispatchEvent(new MouseEvent("click",{bubbles:true}));
@@ -109,10 +152,44 @@ try{
  await rename(join(downloads,name),join(downloads,"first-copy.pdf"));
  await js("document.querySelector('#download').click()");
  const secondName=await eventually(async()=> (await readdir(downloads)).find(n=>n===name));
- const b=await readFile(join(downloads,secondName),"ascii");
+ const b=await eventually(async()=>{const bytes=await readFile(join(downloads,secondName),"ascii");return bytes.endsWith("%%EOF\n")&&bytes;});
  assert.notEqual(b.match(/Submission ID: ([0-9a-f]{32})/)[1],id);
+ const browserDraft=await js("JSON.parse(localStorage.getItem('multiview-puzzle-cube-drafts-v1'))");
+ await js("document.querySelector('#saveProgress').click()");
+ const progressName=await eventually(async()=> (await readdir(downloads)).find(n=>n==="Puzzle Cube Progress - Marigold.json"));
+ const progressPath=join(downloads,progressName),payload=await eventually(async()=>JSON.parse(await readFile(progressPath,"utf8")));
+ assert.deepEqual(Object.keys(payload),["format","version","cube","draft"]);
+ assert.deepEqual(payload.draft,browserDraft.marigold,"the actual file includes every sketch and dimension lock");
+ const fakePath=join(downloads,"invalid.json");
+ await writeFile(fakePath,JSON.stringify({...payload,version:999}));
+ const chooseFile=async file=>{const {root}=await call("DOM.getDocument");const {nodeId}=await call("DOM.querySelector",{nodeId:root.nodeId,selector:"#progressFile"});await call("DOM.setFileInputFiles",{nodeId,files:[file]});};
+ await chooseFile(fakePath);
+ await eventually(()=>js("document.querySelector('#progressStatus').textContent.includes('could not be loaded')"));
+ assert.deepEqual(await js("JSON.parse(localStorage.getItem('multiview-puzzle-cube-drafts-v1'))"),browserDraft);
+ await js("window.confirm=()=>false");
+ await chooseFile(progressPath);
+ await eventually(()=>js("document.querySelector('#progressStatus').textContent.includes('Load canceled')"));
+ assert.deepEqual(await js("JSON.parse(localStorage.getItem('multiview-puzzle-cube-drafts-v1'))"),browserDraft);
+ await call("Page.enable");
+ await call("Page.reload");
+ await eventually(()=>js("document.querySelector('#choose')?.value==='marigold' && document.querySelector('#heading')?.textContent==='Review & Download'"));
+ await js("localStorage.clear()");
+ await call("Page.navigate",{url:pathToFileURL(resolve(manifest.artifact)).href+"?fresh-session"});
+ await eventually(()=>js("document.querySelector('#choose')?.value==='bluebell' && document.querySelector('#build')?.textContent.length>0"));
+ await js("Storage.prototype.setItem=function(){throw new Error('storage disabled')}; document.querySelectorAll('.steps [data-go]')[1].click()");
+ assert.match(await js("document.querySelector('#progressStatus').textContent"),/autosave is unavailable/);
+ await chooseFile(progressPath);
+ await eventually(()=>js("document.querySelector('#progressStatus').textContent.includes('Loaded progress for Marigold')"));
+ assert.equal(await js("document.querySelector('#heading').textContent"),"Review & Download");
+ assert.equal(await js("document.querySelector('#choose').value"),"marigold");
+ assert.equal(await js("[...document.querySelectorAll('.partPacket > h4')].filter(h=>h.textContent.includes('Dimensions Locked')).length"),6);
+ await js("document.querySelectorAll('.steps [data-go]')[2].click()");
+ assert.equal(await js("document.querySelector('[data-part][aria-pressed=true]').dataset.part"),"F");
+ const front=await js("document.querySelector('.isoViewport [data-orientation=FRONT]').outerHTML");
+ await js("document.querySelector('[data-iso-turn=\"1\"]').click()");
+ assert.notEqual(await js("document.querySelector('.isoViewport [data-orientation=FRONT]').outerHTML"),front);
  await call("Emulation.setDeviceMetricsOverride",{width:390,height:740,deviceScaleFactor:1,mobile:false});
  assert.ok(await js("document.documentElement.scrollWidth<=innerWidth"));
- console.log("Passed: "+manifest.id+" -- 5 fixtures, 108 view cells, school-laptop layout, single-view independent piece rotation and no text selection, saved keyboard edits, dimension alignment and lock invalidation, export guards, real 5-page downloads and IDs, narrow layout.");
+ console.log("Passed: "+manifest.id+" -- 5 fixtures, 108 view cells, school-laptop layout, single-view independent piece rotation and no text selection, saved keyboard edits, dimension alignment and lock invalidation, export guards, real 5-page downloads and IDs, portable progress restore with browser storage disabled, draft validation and canceled overwrite, isometric FRONT label, narrow layout.");
  console.log(join(downloads,name));
 }finally{socket?.close();child.kill();}
