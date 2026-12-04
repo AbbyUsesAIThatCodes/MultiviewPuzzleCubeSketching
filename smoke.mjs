@@ -84,6 +84,13 @@ try{
 
  await js("document.querySelector('#split').click()");
  await eventually(()=>js("!document.querySelector('#split').disabled"));
+ await js("document.querySelector('[data-iso-reset]').click();for(let i=0;i<4;i++)document.querySelector('[data-iso-tilt=\"-1\"]').click()");
+ assert.match(await js("document.querySelector('.isoViewport svg').textContent"),/Use Reset View to see the base/);
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),0);
+ await js("document.querySelector('[data-iso-tilt=\"1\"]').click()");
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),9);
+ await js("document.querySelector('[data-iso-tilt=\"-1\"]').click();document.querySelector('[data-iso-reset]').click()");
+ assert.equal(await js("document.querySelectorAll('.isoViewport polygon[data-cell]').length"),9);
  const bed=(await js("document.querySelector('.isoViewport polygon[data-cell]').getAttribute('points')"));
  const saved=await js("localStorage.getItem('multiview-puzzle-cube-drafts-v1')");
  await js("document.querySelector('[data-iso-turn=\"1\"]').click()");

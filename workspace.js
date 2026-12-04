@@ -147,7 +147,7 @@ function isoDrawing(k,interactive){
  const grid=(x,y)=>proj([x-1.5,y-1.5,-1.5]).slice(0,2).join(",");
  for(let y=0;y<3;y++)for(let x=0;x<3;x++){const key=isoKey(k,x,y,0);if(state.marks[key])continue;bed+=el("polygon",{points:[[x,y],[x+1,y],[x+1,y+1],[x,y+1]].map(p=>grid(...p)).join(" "),fill:"#eef5f3",stroke:"#94aca8","stroke-width":"1","data-cell":key,tabindex:selected==="erase"?-1:0,role:"button","aria-label":"Add base unit at "+(x+1)+", "+(y+1)});}
  }
- return bed+(cells.length?model(cells,{...pose,w,h,scale,isoPart:interactive?k:null,pieceLabels:interactive}):!interactive?alphabet(115,85,"Not Started",12):pose.pitch<0?alphabet(115,85,"Tilt up to see the base",11):"")+front;
+ return bed+(cells.length?model(cells,{...pose,w,h,scale,isoPart:interactive?k:null,pieceLabels:interactive}):!interactive?alphabet(115,85,"Not Started",12):pose.pitch<0?alphabet(115,85,"Use Reset View to see the base",11):"")+front;
 }
 function partIso(k,interactive){
  const graphic=svg(230,170,"Piece "+k+" Isometric",isoDrawing(k,interactive));
