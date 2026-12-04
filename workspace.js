@@ -232,6 +232,37 @@ const slots=[[-168,-79],[0,-79],[168,-79],[-168,77],[0,77],[168,77]];
 const spin=(p,d)=>{p.yaw+=d*Math.PI/12;};
 const tilt=(p,d)=>p.pitch=Math.max(-1.52,Math.min(1.52,p.pitch+d*.19));
 const partsOf=()=>letters().map(k=>[k,cellsOf(example).filter(c=>c.piece===k)]);
+// Match the sketch grid's origin and anchor labels to an invisible 3x3x3 frame.
+function referenceGuides(p,dx,dy,scale,withLabels){
+ const cx=270+dx,cy=170+dy;
+ const {proj,rot,depth}=projection(p.yaw,p.pitch,540,340,scale,dx,dy);
+ const floor=(x,y)=>proj([x-1.5,y-1.5,-1.5]).slice(0,2).join(",");
+ let grid="";
+ for(let y=0;y<3;y++)for(let x=0;x<3;x++)
+  grid+=el("polygon",{points:[[x,y],[x+1,y],[x+1,y+1],[x,y+1]].map(q=>floor(...q)).join(" "),
+   fill:p.pitch>=0?"#eef5f3":"none",stroke:"#789f99","stroke-width":"1","data-floor-cell":x+","+y});
+ const front=[proj([-1.5,-1.5,-1.5]),proj([1.5,-1.5,-1.5])];
+ grid+=el("line",{x1:front[0][0],y1:front[0][1],x2:front[1][0],y2:front[1][1],stroke:"#16766b","stroke-width":"2","data-floor-front":""});
+ const badges=[];
+ if(withLabels)for(const f of geom){
+  if(depth(rot(f.n))<=.19)continue;
+  const [px,py]=proj(f.n.map(a=>a*2.14)),w=13+6.7*f.label.length,h=17;
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+  const boundsX=[cx-76+w/2,cx+76-w/2],boundsY=[cy-60+h/2,cy+55-h/2];
+  const candidates=[];
+  for(const ox of [0,-20,20,-40,40,-60,60])for(const oy of [0,-20,20,-40,40,-60,60,-80,80]){
+   const x=clamp(px+ox,...boundsX),y=clamp(py+oy,...boundsY);
+   if(badges.every(b=>Math.abs(b.x-x)>=(b.w+w)/2+3||Math.abs(b.y-y)>=h+3))
+    candidates.push({x,y,w,cost:(x-px)**2+(y-py)**2});
+  }
+  const b=candidates.sort((a,b)=>a.cost-b.cost)[0];
+  if(b)badges.push({...b,label:f.label});
+ }
+ const labels=badges.map(({x,y,w,label})=>el("g",{"data-reference-badge":label,"pointer-events":"none"},
+  el("rect",{x:round(x-w/2),y:round(y-8.5),width:w,height:17,rx:4,fill:"#fff",stroke:"#74908d","stroke-width":.8})+
+  faceLabel(x,y,label))).join("");
+ return {grid:el("g",{"data-reference-floor":"","aria-hidden":"true","pointer-events":"none"},grid),labels};
+}
 function drawReference(structure=false){
  const split=mode==="apart",transition=mode==="animating",amount=split?1:animation,isWide=split||transition,ref=$("ref");
  ref.dataset.mode=isWide?"apart":"assembled";
@@ -239,14 +270,17 @@ function drawReference(structure=false){
  ref.setAttribute("aria-label",split?"Separated puzzle pieces in one viewer":"Rotatable reference cube");
  $("camera").hidden=isWide;$("turns").hidden=isWide;$("partControls").hidden=!split;
  $("split").textContent=split?"Put Together":"Break Apart";$("split").disabled=transition;
- $("refHelp").textContent=split?"Drag any piece directly, or select its letter and use the arrows.":"Drag to rotate, or use the arrow buttons. The reference never fills in your sketches.";
+ $("refHelp").textContent=split?"The grid under each piece is its bottom level. The darker edge marks Front. Drag a piece or use the arrows.":"Drag to rotate, or use the arrow buttons. The reference never fills in your sketches.";
  if(structure||!$("turns").innerHTML)$("turns").innerHTML=viewNames.map((_,i)=>'<button data-turn="'+i+'" aria-label="'+viewNames[i]+'">'+(i*90)+'°</button>').join("");
  if(!isWide){ref.innerHTML=model(cellsOf(example),{...view,scale:41,labels:true,letterFaces:true});return;}
  if(transition&&amount<.012){ref.innerHTML=model(cellsOf(example),{...view,w:540,h:340,scale:53});return;}
  ref.innerHTML=partsOf().map(([k,cs],i)=>{
-  const p=pose[k]??={yaw:-Math.PI/4,pitch:.61548},target=centered(cs);
+  const p=pose[k]??={yaw:-Math.PI/4,pitch:.61548},target=[0,1,2].map((_,i)=>Math.min(...cs.map(c=>[c.x,c.y,c.z][i]))+1.5);
   const [dx,dy]=slots[i].map(v=>v*amount),center=target.map(v=>1.5+(v-1.5)*amount);
-  return el("g",{"data-spin-piece":k},model(cs,{...p,w:540,h:340,scale:53-24*amount,center,dx,dy,pieceLabels:split&&step===2})+(split?alphabet(270+dx,231+dy,k,17):""));
+  if(!split)return el("g",{"data-spin-piece":k},model(cs,{...p,w:540,h:340,scale:53-26*amount,center,dx,dy}));
+  const scale=27, guides=referenceGuides(p,dx,dy,scale,step===2);
+  return el("g",{"data-spin-piece":k},guides.grid+model(cs,{...p,w:540,h:340,scale,center,dx,dy})+
+   guides.labels+alphabet(270+dx,244+dy,k,17));
  }).join("");
  if(split&&(structure||!$("partControls").innerHTML))drawPartControls();
 }

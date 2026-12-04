@@ -41,6 +41,9 @@ try{
  await eventually(()=>js("document.querySelector('#split').textContent==='Put Together'"));
  assert.equal(await js("document.querySelectorAll('.reference svg').length"),1);
  assert.equal(await js("document.querySelectorAll('#ref [data-spin-piece]').length"),5);
+ assert.deepEqual(await js("[...document.querySelectorAll('#ref [data-spin-piece]')].map(g=>g.querySelectorAll('[data-floor-cell]').length)"),[9,9,9,9,9]);
+ assert.equal(await js("document.querySelectorAll('#ref [data-floor-front]').length"),5);
+
  assert.equal(await js("getComputedStyle(document.querySelector('#ref text')).userSelect"),"none");
  const geometry=await js("Array.from(document.querySelectorAll('#ref [data-spin-piece]'),s=>s.innerHTML)");
  const point=await js("(()=>{const f=document.querySelector('[data-spin-piece=A] polygon'),p=f.points,m=f.getScreenCTM();return DOMPoint.fromPoint({x:[0,1,2,3].reduce((n,i)=>n+p[i].x,0)/4,y:[0,1,2,3].reduce((n,i)=>n+p[i].y,0)/4}).matrixTransform(m).toJSON()})()");
@@ -70,6 +73,15 @@ try{
  assert.deepEqual(await js("[...document.querySelectorAll('[data-spin-piece=A] [data-orientation]')].map(e=>e.textContent).sort()"),["Front","Right","Top"]);
  await js("for(let i=0;i<12;i++)document.querySelector('[data-ref-turn=\"1\"]').click();for(let i=0;i<7;i++)document.querySelector('[data-ref-tilt=\"-1\"]').click()");
  assert.deepEqual(await js("[...document.querySelectorAll('[data-spin-piece=A] [data-orientation]')].map(e=>e.textContent).sort()"),["Back","Bottom","Left"]);
+ assert.ok(await js(`(()=>{
+  const groups=[...document.querySelectorAll("#ref [data-spin-piece]")];
+  return groups.every(g=>{
+   const rects=[...g.querySelectorAll("[data-reference-badge] rect")].map(n=>n.getBBox());
+   return rects.length>0 && rects.every((a,i)=>a.x>=0 && a.y>=0 && a.x+a.width<=540 && a.y+a.height<=340 &&
+    rects.slice(i+1).every(b=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+  });
+ })`+"()"));
+
  await js("document.querySelector('#split').click()");
  await eventually(()=>js("!document.querySelector('#split').disabled"));
  const bed=(await js("document.querySelector('.isoViewport polygon[data-cell]').getAttribute('points')"));
